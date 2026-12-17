@@ -61,7 +61,7 @@ Jellyfin 只负责元数据、刮削和观看进度，视频流量不经过它�
 > 详细步骤（每一项怎么填、在哪获取）见 **[docs/deployment.md](docs/deployment.md)**。
 
 ```bash
-git clone <repo-url> find-media-bot
+git clone https://github.com/lvxudong/find-media-bot.git
 cd find-media-bot
 cp .env.example .env
 # 编辑 .env：填 HOST_IP、飞书、夸克、Jellyfin、TMDb 等（见文档）
