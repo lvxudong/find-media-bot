@@ -1,0 +1,126 @@
+name: find-media-bot
+
+x-sync-env: &sync-env
+  OPENLIST_ADDR: http://openlist:5244
+  # 写进 .strm 的地址，必须是客户端能访问的地址
+  OPENLIST_PUBLIC_ADDR: "http://${HOST_IP}:${OPENLIST_PORT:-5244}"
+  OPENLIST_USER: ${OPENLIST_USER}
+  OPENLIST_PASS: ${OPENLIST_PASS}
+  SYNC_PAIRS: "${SYNC_PAIRS:-/夸克网盘/电影=/strm/电影;/夸克网盘/电视剧=/strm/电视剧}"
+  PRUNE_MAX: "${PRUNE_MAX:-200}"
+  LIST_INTERVAL: "${LIST_INTERVAL:-2}"
+  OPENLIST_MOUNT: "${OPENLIST_MOUNT:-/夸克网盘}"
+
+services:
+  # 网盘挂载 / 直链服务：把夸克网盘挂到 /夸克网盘，并给播放器提供 /d/ 直链
+  openlist:
+    image: openlistteam/openlist:latest
+    container_name: openlist
+    restart: unless-stopped
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - UMASK=022
+      - RUN_ARIA2=false
+    ports:
+      - "${OPENLIST_PORT:-5244}:5244"
+    volumes:
+      - ./openlist:/opt/openlist/data
+
+  # 网盘聚合搜索 API（默认不暴露端口，由机器人通过 compose 网络访问）
+  pansou:
+    image: ghcr.io/fish2018/pansou:latest
+    container_name: pansou
+    restart: unless-stopped
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - PORT=8888
+      - CHANNELS=${PANSOU_CHANNELS}
+
+  jellyfin:
+    image: jellyfin/jellyfin:latest
+    container_name: jellyfin
+    restart: unless-stopped
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      # 让客户端连接 MediaWarp（录播地址），而不是直连 Jellyfin
+      - JELLYFIN_PublishedServerUrl=http://${HOST_IP}:${MEDIAWARP_PORT:-8097}
+    ports:
+      - "${JELLYFIN_PORT:-8096}:8096"
+    volumes:
+      - ./jellyfin/config:/config
+      - ./jellyfin/cache:/cache
+      - ./strm:/media/strm
+
+  # 播放代理：把 Jellyfin 的 strm 请求 302 到 OpenList
+  mediawarp:
+    image: akimio/mediawarp:latest
+    container_name: mediawarp
+    restart: unless-stopped
+    depends_on:
+      - jellyfin
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+    ports:
+      - "${MEDIAWARP_PORT:-8097}:9000"
+    volumes:
+      - ./mediawarp/config:/config
+      - ./mediawarp/logs:/logs
+
+  # 飞书机器人：接收命令 → PanSou 搜索 → 夸克转存改名 → 刷新 OpenList → 同步 Jellyfin
+  media-bot:
+    build: .
+    container_name: media-bot
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - OPENLIST_ADDR=http://openlist:5244
+      - PANSOU_ADDR=http://pansou:8888
+      - JELLYFIN_ADDR=http://jellyfin:8096
+      - STRM_HOOK_ADDR=http://strm-hook:8098
+      - ENV_FILE=/app/.env
+    volumes:
+      - ./data:/app/data
+      - ./.env:/app/.env
+      - ./strm:/media/strm
+      - ./jellyfin/config/metadata:/jellyfin-metadata
+    depends_on:
+      - jellyfin
+      - pansou
+      - strm-hook
+
+  # strm 同步服务：OpenList 页面按钮回调 + 每晚定时全量同步 + Jellyfin 扫描
+  strm-hook:
+    image: python:3.12-alpine
+    container_name: strm-hook
+    restart: unless-stopped
+    depends_on:
+      - jellyfin
+    environment:
+      <<: *sync-env
+      JELLYFIN_ADDR: http://jellyfin:8096
+      JELLYFIN_API_KEY: ${JELLYFIN_API_KEY}
+      JELLYFIN_STRM_ROOT: "${JELLYFIN_STRM_ROOT:-/media/strm}"
+      SYNC_AT: "${SYNC_AT:-04:00}"
+      HOOK_PORT: "8098"
+      TZ: ${TZ:-Asia/Shanghai}
+    ports:
+      - "${STRM_HOOK_PORT:-8098}:8098"
+    volumes:
+      - ./strm-sync:/app:ro
+      - ./strm:/strm
+    working_dir: /app
+    command: ["python", "-u", "/app/hook.py"]
+
+  # 按需运行：docker compose run --rm strm-sync
+  strm-sync:
+    image: python:3.12-alpine
+    profiles: ["tools"]
+    environment:
+      <<: *sync-env
+      PRUNE: "1"
+    volumes:
+      - ./strm-sync:/app:ro
+      - ./strm:/strm
+    command: ["python", "-u", "/app/sync.py"]

@@ -1,0 +1,40 @@
+# 环境与密钥
+.env
+public.env
+*.env.local
+feishu-bot/.env
+
+# 运行数据
+data/*
+!data/.gitkeep
+!data/image_exceptions.example.json
+openlist/*
+!openlist/.gitkeep
+pansou/*
+!pansou/.gitkeep
+jellyfin/config/*
+!jellyfin/config/.gitkeep
+jellyfin/cache/*
+!jellyfin/cache/.gitkeep
+mediawarp/config/config.yaml
+mediawarp/logs/*
+!mediawarp/config/.gitkeep
+!mediawarp/logs/.gitkeep
+strm/*
+!strm/.gitkeep
+backup/
+logs/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# 系统/编辑器
+.DS_Store
+.idea/
+.vscode/

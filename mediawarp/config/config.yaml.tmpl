@@ -1,0 +1,46 @@
+port: 9000
+
+server:
+  type: Jellyfin
+  addr: http://jellyfin:8096
+  auth: ${JELLYFIN_API_KEY}
+
+log:
+  access:
+    console: true
+    file: false
+  service:
+    console: true
+    file: true
+
+cache:
+  enable: true
+  http_strm_ttl: 1m
+  alist_api_ttl: 10m
+  image_ttl: 10m
+  subtitle_ttl: 2h
+
+web:
+  enable: false
+
+client:
+  enable: false
+  mode: BlackList
+  list: []
+
+http_strm:                # strm 内容为 OpenList /d/ 签名链接，直接 302 给客户端
+  enable: true
+  proxy: false            # 不允许流量经过 Jellyfin
+  final_url: false        # OpenList 代理夸克，/d/ 本身即最终地址，无需再探测
+  compatibility_mode: false
+  prefix_list:
+    - /media/strm
+
+alist_strm:               # Jellyfin 12 不解析本地路径型 strm，不使用
+  enable: false
+  proxy: false
+  raw_url: false
+  list: []
+
+subtitle:
+  enable: false

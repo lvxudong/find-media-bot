@@ -1,0 +1,39 @@
+<!-- 注入到 OpenList「设置 → 全局 → 自定义内容」，由 strm-hook(:8098) 处理 -->
+<script>
+(function () {
+  // strm-hook 通常和 OpenList 在同一台机器上，默认用当前页面的主机名 + 8098 端口；
+  // 如需单独指定，在注入前设置 window.STRM_HOOK = "http://host:8098"
+  const HOOK = window.STRM_HOOK || (location.protocol + "//" + location.hostname + ":8098");
+  let PREFIXES = window.STRM_PREFIXES || [];
+  fetch(HOOK + "/config").then(r => r.json()).then(j => { if (j.prefixes) PREFIXES = j.prefixes; }).catch(() => {});
+  const LABEL = "刷新到 Jellyfin";
+  const b = document.createElement("button");
+  b.textContent = LABEL;
+  b.style.cssText = "position:fixed;left:16px;bottom:16px;z-index:9999;padding:8px 14px;border:none;border-radius:8px;" +
+    "background:#00a4dc;color:#fff;font-size:14px;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.25);display:none";
+  const cur = () => decodeURIComponent(location.pathname).replace(/\/+$/, "");
+  const inScope = p => PREFIXES.some(x => p === x || p.startsWith(x + "/"));
+  setInterval(() => { b.style.display = inScope(cur()) ? "block" : "none"; }, 800);
+  b.onclick = async () => {
+    const p = cur();
+    if (!confirm("同步到 Jellyfin：\n" + p)) return;
+    b.disabled = true; b.textContent = "同步中…";
+    try {
+      let r = await fetch(HOOK + "/sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: p }) });
+      let j = await r.json();
+      if (!r.ok) throw new Error(j.error);
+      do {
+        await new Promise(s => setTimeout(s, 2000));
+        j = await (await fetch(HOOK + "/status")).json();
+        if (j.running && j.progress) b.textContent = j.progress;
+      } while (j.running);
+      alert((j.last.ok ? "✅ 完成" : "❌ 失败") + "：" + j.last.label + "\n\n" + j.last.summary);
+    } catch (e) {
+      alert("失败：" + e.message);
+    } finally {
+      b.disabled = false; b.textContent = LABEL;
+    }
+  };
+  document.body.appendChild(b);
+})();
+</script>

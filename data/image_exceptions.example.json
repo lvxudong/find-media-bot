@@ -1,0 +1,8 @@
+{
+  "_readme": "复制为 data/image_exceptions.json 后使用。TMDb 的 zh/CN 标签与实际内容不符时的例外：key 是 TMDb id；poster / logo 填 TMDb 图片的 file_path；reason 写原因。程序每次设置图片前都会先查这里。",
+  "278": {
+    "poster": "/u5hLebzUOBGbnPikIyxI1159lhc.jpg",
+    "logo": "/1HK1Q5ka8CVJGEQzuUn2OfkPBve.png",
+    "reason": "示例：TMDb 上 zh/CN 那张实际是港台译名"
+  }
+}
