@@ -10,7 +10,7 @@ from typing import Callable
 import json
 import urllib.request
 
-from . import align, config, jellyfin, llm, naming, pansou, probe, tmdb
+from . import align, config, jellyfin, llm, naming, pansou, probe, providers, tmdb
 from .openlist import OpenList, trigger_sync
 from .quark import Quark, QuarkError, is_sub, is_video, parse_share_link
 from .models import SearchHit
@@ -100,7 +100,8 @@ JUNK_RE = re.compile(r"临时|tmp|试看|预告片|\(1\)$")
 class Pipeline:
     def __init__(self, progress: Progress = _noop):
         self.p = progress
-        self.q = Quark(config.QUARK_COOKIE)
+        self.q = providers.get_storage(quark_cls=Quark)
+        self.search = providers.get_search()
         self.ol = OpenList()
         self._moved: set[str] = set()
         self._warnings: list[str] = []
@@ -164,7 +165,7 @@ class Pipeline:
 
     def run(self, job: Job) -> Outcome:
         self.p(f"🔍 正在搜索「{job.keyword}」…")
-        result = pansou.search(job.keyword)
+        result = self.search.search(job.keyword)
         if not result.hits:
             try:
                 import os
@@ -957,7 +958,7 @@ class Pipeline:
         self.p(f"🔍 正在检查《{title}》…")
 
         # 多看几个资源，取集数最全的那个（不同分享更新速度不一样）
-        result = pansou.search(title)
+        result = self.search.search(title)
         hits = sorted([h for h in result.hits if "pan.quark.cn" in h.url],
                       key=lambda h: (self._recency(h), self._score(h, title.lower())),
                       reverse=True)[:10]

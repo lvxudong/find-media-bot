@@ -212,23 +212,17 @@ curl -s -X POST http://<HOST_IP>:8098/sync -H 'Content-Type: application/json' -
 LLM 只在规则判断不了时使用：自然语言口令路由、多个候选选源、类型判断、补集号、电影多版本命名（实际分辨率由 ffprobe 探测，LLM 只负责起版本标签）。
 不填则完全不调用 LLM。
 
-## 10. 可选：公开搜索机器人
+## 10. 可选：接入其他网盘 / 搜索源
 
-同一个镜像以 `BOT_MODE=search` 启动，只回 PanSou 搜索结果链接、不碰你的网盘。
-建议使用**另一个飞书应用**（避免和私人机器人共用消息事件）。示例：
+当前实现完整支持 **夸克网盘 + PanSou**；接口已经抽好（`bot/providers.py`）：
 
-```bash
-docker run -d --name public-bot --restart unless-stopped \
-  --env-file .env \
-  -e BOT_MODE=search \
-  -e PANSOU_ADDR=http://pansou:8888 \
-  --network find-media-bot_default \
-  find-media-bot:latest
-```
+- `StorageProvider`：需要实现与 `bot/quark.py` 相同的方法（列目录、找文件、建目录、移动、改名、删除、
+  等待任务、分享 token/详情/转存），然后在 `providers.get_storage()` 中注册，并在 `.env` 设置
+  `STORAGE_PROVIDER=<你的后端>`。
+- `SearchProvider`：实现 `search(keyword) -> SearchResult`，在 `providers.get_search()` 注册，
+  设置 `SEARCH_PROVIDER=<你的搜索源>`。
 
-（需要把镜像 tag 和网络名按实际调整；`BOT_MODE=search` 时不需要夸克/Jellyfin 配置。）
-
----
+这样主流程 `pipeline.py` 不需要改动即可切换到其他网盘/搜索源。当前仓库只自带夸克与 PanSou 实现。
 
 ## 11. 日常运维
 

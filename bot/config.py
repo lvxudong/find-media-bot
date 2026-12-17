@@ -12,19 +12,6 @@ FEISHU_APP_SECRET = _get("FEISHU_APP_SECRET")
 # 允许使用机器人的飞书用户 open_id（逗号分隔，留空=不限制）
 FEISHU_ALLOW_FROM = [x.strip() for x in _get("FEISHU_ALLOW_FROM").split(",") if x.strip()]
 
-# ---- 运行模式 ----
-# private = 私人库机器人（转存 + 入库）；search = 公开机器人（只回链接）
-BOT_MODE = _get("BOT_MODE", "private").lower()
-PUBLIC_MAX_PER_TYPE = int(_get("PUBLIC_MAX_PER_TYPE", "6") or 6)
-PUBLIC_MAX_TYPES = int(_get("PUBLIC_MAX_TYPES", "5") or 5)
-PUBLIC_MAX_TOTAL = int(_get("PUBLIC_MAX_TOTAL", "30") or 30)
-PUBLIC_COOLDOWN = int(_get("PUBLIC_COOLDOWN", "5") or 5)
-# text = 分段纯文本（每条消息短，绝不会被截断）；card = 飞书消息卡片
-PUBLIC_RENDER = _get("PUBLIC_RENDER", "text").lower()
-PUBLIC_CHUNK_CHARS = int(_get("PUBLIC_CHUNK_CHARS", "900") or 900)
-# true = 用卡片 2.0（每个网盘一个折叠面板）；false = 卡片 1.0 平铺
-PUBLIC_CARD_V2 = _get("PUBLIC_CARD_V2", "true").lower() in {"1", "true", "yes"}
-
 # ---- TMDb（对齐官方集号）----
 TMDB_API_KEY = _get("TMDB_API_KEY")
 TMDB_BASE_URL = _get("TMDB_BASE_URL", "https://api.themoviedb.org/3")
@@ -38,10 +25,14 @@ LLM_MODEL = _get("LLM_MODEL", "deepseek-chat")
 LLM_TIMEOUT = int(_get("LLM_TIMEOUT", "20") or 20)
 
 # ---- 搜索源（PanSou）----
+# 搜索源：当前内置 pansou；其他搜索源在 bot/providers.py 中注册
+SEARCH_PROVIDER = _get("SEARCH_PROVIDER", "pansou").lower()
 PANSOU_ADDR = _get("PANSOU_ADDR", "http://pansou:8888")
 PANSOU_TIMEOUT = int(_get("PANSOU_TIMEOUT", "45") or 45)
 
-# ---- 夸克 ----
+# ---- 存储后端 / 夸克 ----
+# 存储后端：当前内置 quark；其他网盘在 bot/providers.py 中注册
+STORAGE_PROVIDER = _get("STORAGE_PROVIDER", "quark").lower()
 QUARK_COOKIE = _get("QUARK_COOKIE")
 QUARK_ROOT_FID = _get("QUARK_ROOT_FID")      # 挂载根目录（下面有 电影/电视剧）
 QUARK_MOVIE_DIR = _get("QUARK_MOVIE_DIR", "电影")

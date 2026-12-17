@@ -16,7 +16,7 @@ from lark_oapi.api.im.v1 import (
     P2ImMessageReceiveV1,
 )
 
-from . import config, jellyfin, llm, public_mode
+from . import config, jellyfin, llm
 from .quark import QuarkError
 from .pipeline import Job, Pipeline
 
@@ -163,48 +163,6 @@ def _bg_run_share(fs: Feishu, chat_id: str, url: str, kind: str | None) -> None:
     fs.send(chat_id, text)
 
 
-_last_search: dict[str, float] = {}
-# 公开版：记住每个人上一次搜的词和已经发过的链接，供「更多」翻页
-_last_query: dict[str, dict] = {}
-MORE_RE = re.compile(r"^更多\s*(?P<type>夸克|百度|阿里|迅雷|UC|115|天翼|123|移动|PikPak)?\s*$", re.I)
-TYPE_ALIAS = {"夸克": "quark", "百度": "baidu", "阿里": "aliyun", "迅雷": "xunlei", "UC": "uc",
-              "115": "115", "天翼": "tianyi", "123": "123", "移动": "mobile", "pikpak": "pikpak"}
-
-
-def _send_public(fs: "Feishu", chat_id: str, sender: str, keyword: str,
-                 only_type: str | None = None) -> None:
-    grouped = public_mode.pansou.search_all(keyword)
-    state = _last_query.get(sender) or {"kw": keyword, "seen": set()}
-    skip = set(state["seen"]) if only_type is None or state.get("kw") == keyword else set()
-
-    urls: list[str] = []
-    if config.PUBLIC_RENDER == "card" and only_type is None:
-        card = (public_mode.build_card_v2 if config.PUBLIC_CARD_V2 else public_mode.build_card)(keyword, grouped, skip=skip)
-        if fs.send_card(chat_id, card):
-            urls = re.findall(r"https?://[^\s)\"']+", json.dumps(card, ensure_ascii=False))
-            state.update(kw=keyword, seen=skip | set(urls))
-            _last_query[sender] = state
-            return
-
-    msgs, urls = public_mode.build_batch(keyword, grouped, skip=skip, only_type=only_type)
-    for m in msgs:
-        fs.send(chat_id, m)
-    state.update(kw=keyword, seen=skip | set(urls))
-    _last_query[sender] = state
-    if len(_last_query) > 1000:          # 防止无限增长
-        for k in list(_last_query)[:200]:
-            _last_query.pop(k, None)
-
-
-def _bg_public_search(fs: "Feishu", chat_id: str, sender: str, keyword: str,
-                      only_type: str | None = None) -> None:
-    try:
-        _send_public(fs, chat_id, sender, keyword, only_type)
-    except Exception as e:  # noqa: BLE001
-        log.exception("public search failed")
-        fs.send(chat_id, f"❌ 搜索失败：{e}")
-
-
 def _bg_clean_generic(fs: Feishu, chat_id: str, method: str) -> None:
     try:
         out = getattr(Pipeline(progress=lambda m: fs.send(chat_id, m)), method)()
@@ -326,40 +284,6 @@ def on_message(data: P2ImMessageReceiveV1) -> None:
             return
 
         text = json.loads(msg.content or "{}").get("text", "")
-
-        if config.BOT_MODE == "search":
-            q = re.sub(r"@_user_\d+", "", text).strip()
-            if not q:
-                return
-            if q in {"帮助", "help", "/help", "?", "？"}:
-                fs0 = Feishu()
-                fs0.send(msg.chat_id, public_mode.HELP)
-                return
-            now = time.time()
-            last = _last_search.get(sender, 0)
-            if now - last < config.PUBLIC_COOLDOWN:
-                Feishu().send(msg.chat_id, f"慢一点，{int(config.PUBLIC_COOLDOWN - (now - last)) + 1} 秒后再试")
-                return
-            _last_search[sender] = now
-
-            m_more = MORE_RE.match(q)
-            if m_more:
-                state = _last_query.get(sender)
-                if not state:
-                    Feishu().send(msg.chat_id, "先发个片名搜一次，再说「更多」。")
-                    return
-                alias = (m_more.group("type") or "").strip()
-                only = TYPE_ALIAS.get(alias) if alias else None
-                Feishu().send(msg.chat_id, f"🔍 继续看「{state['kw']}」…")
-                threading.Thread(target=_bg_public_search,
-                                 args=(Feishu(), msg.chat_id, sender, state["kw"], only),
-                                 daemon=True).start()
-                return
-
-            Feishu().send(msg.chat_id, f"🔍 正在搜「{q}」…")
-            threading.Thread(target=_bg_public_search,
-                             args=(Feishu(), msg.chat_id, sender, q), daemon=True).start()
-            return
 
         kind, keyword = _parse(text)
         fs = Feishu()

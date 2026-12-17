@@ -79,7 +79,6 @@ run_update(title)
 | `openlist.py` | OpenList 登录、列目录、刷新目录 |
 | `config.py` | 环境变量集中读取（无任何默认密钥/IP） |
 | `cli.py` | 本地 CLI：onboard/check/维护命令 |
-| `public_mode.py` | 公开搜索模式（只回链接，不碰网盘） |
 | `selftest.py` / `mocktest.py` | 单元与场景测试（假实现，不碰真实服务） |
 
 `strm-sync/`：
@@ -101,7 +100,8 @@ run_update(title)
 - Jellyfin：`JELLYFIN_ADDR` / `JELLYFIN_API_KEY` / `JELLYFIN_METADATA` / `STRM_ROOT`
 - TMDb：`TMDB_API_KEY`
 - LLM（可选）：`LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL`
-- 行为：`DATA_DIR` / `DRY_RUN` / `TITLE_SYNC_AT` / `BOT_MODE`
+- 行为：`DATA_DIR` / `DRY_RUN` / `TITLE_SYNC_AT`
+- 后端选择：`STORAGE_PROVIDER`（默认 `quark`）/ `SEARCH_PROVIDER`（默认 `pansou`）
 
 代码中不包含真实的 key、Cookie、内网 IP 或个人路径；`.env` 已加入 `.gitignore`。
 
@@ -129,6 +129,10 @@ Jellyfin：只提供元数据/进度，视频流不经过它
 
 ## 扩展点
 
-- 新搜索源：实现 `search(kw) -> SearchResult` 即可复用现有 `SearchHit` 结构；
-- 新网盘：当前 `pipeline` 直接依赖 `quark`，后续可抽出 `StorageProvider` 接口（转存/改名/移动/删除/列目录）；
-- 通知渠道：`feishu_app` 是唯一消息入口，可抽象通知接口以接入其他 IM。
+`bot/providers.py` 定义了统一接口和工厂：
+
+- **搜索源**（`SearchProvider`）：实现 `search(keyword) -> SearchResult` 即可，复用现有 `SearchHit` 结构；通过 `SEARCH_PROVIDER` 选择。
+- **存储后端**（`StorageProvider`）：需要实现 `list_dir / find_child / ensure_dir / move / rename /
+  delete / wait_task / share_token / share_detail / share_save`，通过 `STORAGE_PROVIDER` 选择。
+  当前内置实现是 `quark.py`（夸克网盘）；其他网盘（阿里云盘、115 等）可以按同一套方法接入。
+- **通知渠道**：`feishu_app` 是唯一消息入口，可抽象通知接口以接入其他 IM。
