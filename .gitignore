@@ -1,6 +1,5 @@
 # 环境与密钥
 .env
-public.env
 *.env.local
 feishu-bot/.env
 
