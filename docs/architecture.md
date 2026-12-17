@@ -70,6 +70,7 @@ run_update(title)
 | `quark.py` | 夸克网盘 API：分享 token/详情/转存、移动/改名/删除、任务轮询 |
 | `pansou.py` | PanSou 搜索接口封装（合并提取码到 URL） |
 | `models.py` | `SearchHit` / `SearchResult` 数据结构 |
+| `providers.py` | 存储后端与搜索源的接口定义和工厂（扩展其他网盘的入口） |
 | `naming.py` | 文件名清洗、集号/期号/变体词解析、剧集与电影命名 |
 | `align.py` | 本地文件与 TMDb 集表对齐（变体词+期号+上/下 精确匹配优先） |
 | `tmdb.py` | TMDb 搜索/剧集表/海报/艺术字选取（大陆版优先，排除港台；例外清单可覆盖） |
