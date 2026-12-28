@@ -204,3 +204,56 @@ def movie_name(title: str, year: int | None, ext: str) -> str:
     if year:
         return f"{title} ({year})/{title}.{year}{ext}"
     return f"{title}/{title}{ext}"
+
+
+# ---------- 搜索关键词清洗（原关键词搜不到时的兜底） ----------
+
+_SEARCH_LEAD = ("最新上映的", "最新出的", "今年刚出的", "今年出的", "刚上映的", "刚出的",
+                "新上映的", "新出的", "最新的", "请问", "帮我找一下", "帮我找", "找一下")
+_SEARCH_TAIL = ("有资源吗", "有资源没", "有没有资源", "有资源", "有吗", "有没有",
+                "能看吗", "在哪看", "哪里看", "求资源", "资源", "更新了吗", "更新了没",
+                "吗", "呢", "啊", "吧")
+_SEARCH_NOISE_RE = re.compile(
+    r"(?:最新上映的|最新出的|今年刚出的|刚上映的|刚出的|新出的|最新的|"
+    r"剧场版|电影版|电视剧版|电视剧|剧集|美剧|英剧|日剧|韩剧|港剧|台剧|国产剧|连续剧|"
+    r"Netflix|HBO|Disney\+?|迪士尼|腾讯视频|爱奇艺|优酷|芒果TV|哔哩哔哩|"
+    r"2160p|1080p|720p|4K|高清|蓝光|HDR|杜比视界|杜比|中字|双语|国语|粤语|"
+    r"最新|今年|刚出|新出)", re.I)
+
+
+def _trim_punct(s: str) -> str:
+    return re.sub(r"\s+", " ", (s or "")).strip(" ：:，,。.！!？?、;；")
+
+
+def search_keyword_candidates(keyword: str) -> list[str]:
+    """把「最新出的 哈利波特 剧场版」这类口语关键词，生成从原样到清洗后的候选列表。"""
+    out: list[str] = []
+
+    def add(x: str) -> None:
+        x = _trim_punct(x)
+        if x and x not in out:
+            out.append(x)
+
+    add(keyword)
+    s = re.sub(r"@_user_\d+", "", keyword or "").strip()
+    # 去头
+    changed = True
+    while changed:
+        changed = False
+        for w in _SEARCH_LEAD:
+            if s.startswith(w):
+                s = _trim_punct(s[len(w):])
+                changed = True
+    # 去尾
+    changed = True
+    while changed:
+        changed = False
+        for w in _SEARCH_TAIL:
+            if s.endswith(w):
+                s = _trim_punct(s[:-len(w)])
+                changed = True
+    add(s)
+    # 去掉任意位置的修饰词（剧场版/平台/清晰度等）
+    add(_SEARCH_NOISE_RE.sub(" ", s))
+    add(_SEARCH_NOISE_RE.sub(" ", keyword or ""))
+    return out

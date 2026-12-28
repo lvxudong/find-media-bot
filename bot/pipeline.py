@@ -13,7 +13,7 @@ import urllib.request
 from . import align, config, jellyfin, llm, naming, pansou, probe, providers, tmdb
 from .openlist import OpenList, trigger_sync
 from .quark import Quark, QuarkError, is_sub, is_video, parse_share_link
-from .models import SearchHit
+from .models import SearchHit, SearchResult
 
 log = logging.getLogger("pipeline")
 
@@ -163,9 +163,55 @@ class Pipeline:
         s -= len(re.findall(r"[!@#$%^&*_=+~|]", note))  # 「后!@会!#友」这类防和谐写法
         return s
 
+    def _search_with_fallback(self, keyword: str):
+        """先按原词搜；搜不到再去掉口语修饰词 / 用 LLM 抽出的片名重试。"""
+        tried: list[str] = []
+        for kw in naming.search_keyword_candidates(keyword):
+            if kw in tried:
+                continue
+            tried.append(kw)
+            try:
+                r = self.search.search(kw)
+            except Exception as e:  # noqa: BLE001
+                log.warning("搜索失败 %s: %s", kw, e)
+                continue
+            if r.hits:
+                if kw != keyword:
+                    log.info("搜索关键词回落: %r -> %r", keyword, kw)
+                return kw, r
+        if llm.enabled():
+            try:
+                parsed = llm.parse_command(keyword) or {}
+                lk = str(parsed.get("search_keyword") or "").strip()
+            except Exception:  # noqa: BLE001
+                lk = ""
+            if lk and lk.lower() not in ("null", "none"):
+                for kw in [lk] + naming.search_keyword_candidates(lk):
+                    if kw in tried:
+                        continue
+                    tried.append(kw)
+                    try:
+                        r = self.search.search(kw)
+                    except Exception:  # noqa: BLE001
+                        continue
+                    if r.hits:
+                        log.info("LLM 关键词回落: %r -> %r", keyword, kw)
+                        return kw, r
+        return keyword, SearchResult()
+
     def run(self, job: Job) -> Outcome:
+        request_text = job.keyword
+        if job.force_type is None:
+            # 口语里的类型提示：「剧场版/电影版」→ 电影，「电视剧/剧集/美剧…」→ 剧集
+            if re.search(r"电视剧|剧集|美剧|英剧|日剧|韩剧|港剧|台剧|国产剧|连续剧", job.keyword):
+                job.force_type = "tv"
+            elif re.search(r"剧场版|电影版|电影", job.keyword):
+                job.force_type = "movie"
         self.p(f"🔍 正在搜索「{job.keyword}」…")
-        result = self.search.search(job.keyword)
+        search_kw, result = self._search_with_fallback(job.keyword)
+        if search_kw != job.keyword:
+            self.p(f"🔍 按「{search_kw}」重新搜索…")
+            job.keyword = search_kw
         if not result.hits:
             try:
                 import os
@@ -187,7 +233,7 @@ class Pipeline:
         hit = ranked[0]
         if llm.enabled() and len(quark_hits) > 1:
             top = ranked[:12]
-            idx = llm.pick_result(job.keyword, [h.raw[:120] for h in top])
+            idx = llm.pick_result(request_text, [h.raw[:120] for h in top])
             if idx is not None:
                 if idx == -1:
                     return Outcome(False, message="搜到的都是合集或无关资源，换个片名试试")
@@ -237,7 +283,12 @@ class Pipeline:
                 return Outcome(False, message=f"找到 {dead} 条相关资源，但分享都已被取消或过期了，过一会儿再试")
             return Outcome(False, message="没搜到可用的资源，换个片名或稍后再试")
 
-        probes.sort(key=lambda x: (x[1]["avg"], x[1]["total"]), reverse=True)
+        if job.force_type == "tv":
+            # 找电视剧时优先选有集号/多集的资源，别被同名电影的单个大文件骗走
+            probes.sort(key=lambda x: (self._looks_episodic(x[1], x[0].raw), x[1]["count"],
+                                       x[1]["avg"], x[1]["total"]), reverse=True)
+        else:
+            probes.sort(key=lambda x: (x[1]["avg"], x[1]["total"]), reverse=True)
         best_hit, best = probes[0]
         self.p(f"🎯 可用的 {len(probes)} 条资源里，最大的是 "
                f"{best['total'] / 1024 / 1024 / 1024:.1f} GB / {best['count']} 个文件")
@@ -794,7 +845,20 @@ class Pipeline:
         total = sum((v.get("size") or 0) for v in videos)
         count = max(len(videos), 1)
         return {"pwd_id": pwd_id, "stoken": stoken, "items": items, "total": total,
-                "count": len(videos), "avg": total / count}
+                "count": len(videos), "avg": total / count,
+                "names": [v["file_name"] for v in videos]}
+
+    @staticmethod
+    def _looks_episodic(pr: dict, note: str = "") -> bool:
+        names = pr.get("names") or []
+        joined = " ".join(names)
+        if any(naming.episode_of(naming.split_ext(n)[0]) for n in names):
+            return True
+        if re.search(r"(?i)\bS\d{1,2}\s*E\d{1,4}\b", joined):
+            return True
+        if re.search(r"更\s*\d+\s*集|更新\s*第?\s*\d*\s*集?|更新至|美剧|剧版|连续剧|电视剧", note or ""):
+            return True
+        return False
 
     # ---------- 修复未匹配 ----------
     def fix_unmatched(self, limit: int = 8) -> Outcome:
@@ -958,7 +1022,7 @@ class Pipeline:
         self.p(f"🔍 正在检查《{title}》…")
 
         # 多看几个资源，取集数最全的那个（不同分享更新速度不一样）
-        result = self.search.search(title)
+        _, result = self._search_with_fallback(title)
         hits = sorted([h for h in result.hits if "pan.quark.cn" in h.url],
                       key=lambda h: (self._recency(h), self._score(h, title.lower())),
                       reverse=True)[:10]
@@ -1024,6 +1088,11 @@ class Pipeline:
     def _guess_kind(self, title: str, year: int | None, videos: list[dict], force_type: str | None) -> str:
         """先看库里有没有同名剧/电影，再按视频数量猜。"""
         if force_type:
+            # 强制电影时也要识别「多部电影打包」，否则会被当成同一部片的多个版本
+            if force_type == "movie" and len(videos) > 1 and llm.enabled():
+                guess = llm.classify_kind(title, [v["name"] for v in videos])
+                if guess == "collection":
+                    self._is_collection = True
             return force_type
         root = self._root_fid()
         tv_root = self.q.find_child(root, config.QUARK_TV_DIR)

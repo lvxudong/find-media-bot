@@ -286,6 +286,7 @@ def on_message(data: P2ImMessageReceiveV1) -> None:
         text = json.loads(msg.content or "{}").get("text", "")
 
         kind, keyword = _parse(text)
+        log.info("指令解析: text=%r -> kind=%s keyword=%r", re.sub(r"@_user_\d+", "", text).strip()[:60], kind, keyword)
         fs = Feishu()
 
         if kind == "help":
@@ -402,6 +403,9 @@ def on_message(data: P2ImMessageReceiveV1) -> None:
             if action == "download" and kw:
                 keyword = kw
                 kind = kind or llm_kind
+            elif action == "download" and not kw:
+                fs.send(msg.chat_id, "你想看哪部？发个片名给我（比如「我要看 沙丘」）。")
+                return
             elif action == "status":
                 fs.send(msg.chat_id, _status_text())
                 return

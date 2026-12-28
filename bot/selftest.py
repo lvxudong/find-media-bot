@@ -45,6 +45,10 @@ def test_naming() -> None:
     check("年份", naming.clean_title("[电影]可能的爱 (2026) 4K HDR.mkv"), ("可能的爱", 2026))
     check("片名", naming.clean_title("后会友期.2026.S01E05.1080p.WEB-DL.mkv"), ("后会友期", 2026))
     check("电影名", naming.movie_name("可能的爱", 2026, ".mkv"), "可能的爱 (2026)/可能的爱.2026.mkv")
+    check("搜索关键词清洗", "哈利波特" in naming.search_keyword_candidates("最新出的 哈利波特 剧场版"), True)
+    from .pipeline import Pipeline
+    check("剧集资源识别-多集", Pipeline._looks_episodic({"names": ["Show.S01E01.mkv", "Show.S01E02.mkv"]}), True)
+    check("剧集资源识别-电影", Pipeline._looks_episodic({"names": ["Harry.Potter.2001.mkv"]}), False)
 
 
 def test_recency() -> None:
