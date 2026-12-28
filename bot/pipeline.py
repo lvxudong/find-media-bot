@@ -850,13 +850,18 @@ class Pipeline:
 
     @staticmethod
     def _looks_episodic(pr: dict, note: str = "") -> bool:
+        """判断资源是否像剧集（多集）。不能只靠 naming.episode_of——它会把
+        「1.Harry.Potter...mkv」这种合集里带序号的电影文件当成 S01E01。"""
         names = pr.get("names") or []
         joined = " ".join(names)
-        if any(naming.episode_of(naming.split_ext(n)[0]) for n in names):
-            return True
         if re.search(r"(?i)\bS\d{1,2}\s*E\d{1,4}\b", joined):
             return True
-        if re.search(r"更\s*\d+\s*集|更新\s*第?\s*\d*\s*集?|更新至|美剧|剧版|连续剧|电视剧", note or ""):
+        if re.search(r"第\s*\d{1,4}\s*[集期话話]", joined):
+            return True
+        if re.search(r"(?i)\bEP?\s*\d{1,3}\b", joined):
+            return True
+        if re.search(r"更\s*\d+\s*集|更新\s*第?\s*\d*\s*集?|更新至|美剧|剧版|连续剧|电视剧",
+                     note or ""):
             return True
         return False
 
