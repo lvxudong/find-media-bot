@@ -21,7 +21,8 @@ def _get(path: str, **params) -> dict:
 
 def _norm(s: str) -> str:
     s = re.sub(r"[（(]\s*(?:19|20)\d{2}\s*[）)]", "", s or "")
-    return re.sub(r"[\s._\-（）()]", "", s).lower()
+    # 去掉所有标点和空白（「哈利·波特」和「哈利波特」应视为同一部）
+    return re.sub(r"[\W_]+", "", s, flags=re.UNICODE).lower()
 
 
 def _find(include_type: str, title: str) -> dict | None:
@@ -38,6 +39,15 @@ def _find(include_type: str, title: str) -> dict | None:
             return it
     want = _norm(title)
     for it in items:
+        if _norm(it.get("Name")) == want:
+            return it
+    # Jellyfin 的搜索对「哈利·波特」和「哈利波特」不互通：搜不到时拉全量再按归一化片名比对
+    try:
+        all_items = _get("/Items", Recursive="true", IncludeItemTypes=include_type,
+                         Fields="ProviderIds,Path,BackdropImageTags").get("Items") or []
+    except Exception:
+        all_items = []
+    for it in all_items:
         if _norm(it.get("Name")) == want:
             return it
     return None
