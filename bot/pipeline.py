@@ -793,7 +793,8 @@ class Pipeline:
         v = set(align._variants(stem))          # noqa: SLF001
         key = self._ep_key(stem)
         explicit = re.search(r"(?i)\bS(\d{1,2})\s*E(\d{1,4})\b", stem)
-        numbered = bool(explicit) or stem.strip().isdigit()   # 01.mp4 这种也算明确集号
+        leading = re.match(r"^\s*\d{1,3}[\s._\-]", stem)
+        numbered = bool(explicit) or stem.strip().isdigit() or bool(leading)  # 01.mp4 / 01 第1集 这种也算明确集号
         for e in entries:
             # 「第N期」按 变体词+期号 比，不能拿解析出来的集号和 TMDb 集号硬碰
             if key and key == self._ep_key(e.get("text") or ""):
@@ -891,6 +892,9 @@ class Pipeline:
         if re.search(r"第\s*\d{1,4}\s*[集期话話]", joined):
             return True
         if re.search(r"(?i)\bEP?\s*\d{1,3}\b", joined):
+            return True
+        stems = [naming.split_ext(n)[0].strip() for n in names]
+        if names and all(re.fullmatch(r"\d{1,3}", x) for x in stems):
             return True
         if re.search(r"更\s*\d+\s*集|更新\s*第?\s*\d*\s*集?|更新至|美剧|剧版|连续剧|电视剧",
                      note or ""):
@@ -1080,6 +1084,9 @@ class Pipeline:
             files = [f for f in self._share_videos(pr["pwd_id"], pr["stoken"])
                      if is_video(f["file_name"])]
             if not files:
+                continue
+            # 查剧集更新时，跳过电影合集等不是剧集的资源（否则会把电影当成新集）
+            if not self._looks_episodic({"names": [f["file_name"] for f in files]}, h.raw):
                 continue
             fresh_here = [f for f in files
                           if not self._already_have(naming.split_ext(f["file_name"])[0], entries)]
