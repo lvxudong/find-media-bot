@@ -360,6 +360,7 @@ class Pipeline:
         self._moved = set()
         kind = self._guess_kind(title, year, videos, force_type)
         self.p(f"🎬 识别为{'电影' if kind == 'movie' else '电视剧'}（{len(videos)} 个视频）")
+        before_eps = self._jf_episode_keys(title) if kind == "tv" else set()
 
         if kind == "movie":
             target_path, moved = self._place_movie(title, year, media)
@@ -378,13 +379,16 @@ class Pipeline:
         summary = self._publish(target_path)
         if kind == "tv":
             self._verify_tmdb_match(title)
+            report = self._episode_report(title, before_eps)
         else:
             merged = jellyfin.merge_movie_versions(target_path.split("/")[-1])
             if merged:
                 self.p(f"🎞️ 合并了 {merged} 个清晰度版本")
             self._fix_movie_meta(title, year)
+            report = ""
+        message = summary + ("\n" + report if report else "")
         return Outcome(True, title=title, kind="电影" if kind == "movie" else "电视剧",
-                       target=target_path, files=moved, message=summary,
+                       target=target_path, files=moved, message=message,
                        alert=self._tmdb_alert)
 
     def _warn(self, msg: str) -> None:
@@ -703,6 +707,34 @@ class Pipeline:
         if len(fresh) < len(remote):
             self.p(f"🔎 库里已有 {len(remote) - len(fresh)} 集，只补 {len(fresh)} 集")
         return fresh, None
+
+    @staticmethod
+    def _jf_episode_keys(title: str) -> set[tuple[int, int]]:
+        fin = jellyfin.series(title)
+        return {(e["season"], e["episode"]) for e in (fin or {}).get("episodes", [])}
+
+    @staticmethod
+    def _format_episode(e: dict) -> str:
+        season = int(e.get("season") or 0)
+        ep = int(e.get("episode") or 0)
+        name = re.sub(r"^第\s*\d+\s*季\s*", "", (e.get("name") or "").strip())
+        return f"S{season:02d}E{ep:02d} {name}".strip()
+
+    def _episode_report(self, title: str, before: set[tuple[int, int]], limit: int = 15) -> str:
+        """媒体库刷新后列出本次新增的剧集（SxxEyy + 集名）。"""
+        fin = jellyfin.series(title)
+        if not fin:
+            return ""
+        eps = sorted(fin.get("episodes") or [], key=lambda e: (e["season"], e["episode"]))
+        new = [e for e in eps if (e["season"], e["episode"]) not in before]
+        if not new:
+            return ""
+        lines = [f"📺 入库剧集（本次新增 {len(new)} 集，共 {len(eps)} 集）："]
+        for e in new[:limit]:
+            lines.append("  " + self._format_episode(e))
+        if len(new) > limit:
+            lines.append(f"  … 其余 {len(new) - limit} 集")
+        return "\n".join(lines)
 
     def _local_entries(self, title: str) -> list[dict]:
         """库里已有的集：优先 Jellyfin（带播出日期），退回夸克目录。"""
@@ -1081,14 +1113,17 @@ class Pipeline:
         self.q.wait_task(self.q.share_save(pwd_id, probe["stoken"], want, staging_fid), timeout=600)
         saved = [it for it in self.q.list_dir(staging_fid, refresh=True) if it["file_name"] not in before]
         media = [{"name": it["file_name"], "fid": it["fid"], "dir_fid": staging_fid} for it in saved]
+        before_keys = {tuple(e["ep"]) for e in entries if e.get("ep")}
         self._moved = set()
         try:
             target_path, moved = self._place_tv(title, media)
         finally:
             self._clean_staging()
         summary = self._publish(target_path)
+        report = self._episode_report(title, before_keys)
+        msg = f"补了 {moved} 集（原有 {have}）\n{summary}" + (f"\n{report}" if report else "")
         return Outcome(True, title=title, kind="电视剧", target=target_path, files=moved,
-                       message=f"补了 {moved} 集（原有 {have}）\n{summary}")
+                       message=msg)
 
     def _guess_kind(self, title: str, year: int | None, videos: list[dict], force_type: str | None) -> str:
         """先看库里有没有同名剧/电影，再按视频数量猜。"""
